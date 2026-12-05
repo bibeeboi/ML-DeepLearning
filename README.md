@@ -1,194 +1,139 @@
-# Eksperimen Klasifikasi Image: CNN, ResNet18, dan VGG11-BN
+# Eksperimen LoRA: ResNet18 dan VGG11-BN
 
-Notebook [deepL.ipynb](deepL.ipynb) membandingkan tiga arsitektur pada dataset dua kelas dan tiga jenis augmentasi. Semua model dilatih tanpa bobot pretrained. Augmentasi hanya digabungkan ke data training; validasi dan test tetap menggunakan data original.
+Transfer learning dengan **LoRA (Low-Rank Adaptation)** + **layer freezing** pada dataset dua kelas, dengan empat kondisi data: **original**, **color shift**, **contrast**, dan **rotate** — total 8 eksperimen (2 model × 4 kondisi). Berbeda dari eksperimen from-scratch, di sini backbone memakai bobot **pretrained ImageNet** dan seluruh backbone dibekukan; hanya adapter LoRA dan layer klasifikasi akhir yang dilatih.
 
-## Konfigurasi eksperimen
+| Model | Notebook sumber | Checkpoint |
+|---|---|---|
+| ResNet18 + LoRA | `deepL_ResNet_LoRA.ipynb` (commit `8fa744d`) | `models_exported_lora/` |
+| VGG11-BN + LoRA | `deepL_VGG_LoRA.ipynb` (commit `84679f3`) | `D:\project-machine learning\models_exported_lora\` |
 
-- Dataset: `dataset-genimage/train` dan `dataset-genimage/test`
-- Kelas: `0` dan `1`
-- Pembagian: 7.514 training, 1.325 validasi, 2.161 test
-- Pembagian validasi: 15% dengan seed 42
-- Ukuran gambar: 128 x 128
-- Batch size: 32
-- Epoch: 5
-- Optimizer: AdamW
-- Learning rate: `1e-3`
-- Loss: Cross Entropy
-- Device: CPU pada hasil yang tercatat
-- Variasi data: Original, Color shift, Contrast, Rotate
-- Data augmentasi per variasi: 1.000 gambar
-- Model: CNN kustom, ResNet18, dan VGG11-BN
-- Checkpoint dipilih berdasarkan akurasi validasi terbaik
+> Kedua notebook sudah dihapus dari working tree. Konfigurasi dan metrik di bawah diambil dari versi terakhirnya di riwayat git beserta output training yang tersimpan di notebook.
 
-Data augmentasi tidak digunakan pada validasi atau test.
+## 1. Konfigurasi
 
-## Hasil eksperimen
+### Dataset
 
-### CNN + Original
-
-| Metrik | Hasil |
+| Split | Total |
 |---|---:|
-| Epoch terbaik | 5 |
-| Akurasi validasi | 82.57% |
-| Akurasi test | 82.00% |
-| Precision kelas 1 | 73.09% |
-| Recall kelas 1 | 78.31% |
-| F1 kelas 1 | 75.61% |
-| Confusion matrix | `[[1169, 222], [167, 603]]` |
+| Train (setelah split validasi) | 7.514 |
+| Validasi (15%, stratified) | 1.325 |
+| Test | 2.161 |
 
-### CNN + Color shift
+- Sumber: `dataset-genimage/train/{0,1}` dan `dataset-genimage/test/{0,1}`; kelas `0` dan `1`.
+- Augmentasi: 1.000 gambar per metode di `augmented/{colorshift,contrast,rotate}/images`.
+- Test memakai distribusi yang sama seperti eksperimen sebelumnya: 1.391 kelas 0 dan 770 kelas 1.
 
-| Metrik | Hasil |
-|---|---:|
-| Epoch terbaik | 4 |
-| Akurasi validasi | 82.26% |
-| Akurasi test | 82.69% |
-| Precision kelas 1 | 82.78% |
-| Recall kelas 1 | 64.94% |
-| F1 kelas 1 | 72.78% |
-| Confusion matrix | `[[1287, 104], [270, 500]]` |
+### Hyperparameter
 
-### CNN + Contrast
+| Parameter | Nilai |
+|---|---|
+| Preprocessing | `Resize(144)` → `CenterCrop(128)` → `ToTensor()` |
+| Normalisasi | mean `(0.485, 0.456, 0.406)`, std `(0.229, 0.224, 0.225)` (statistik ImageNet) |
+| Ukuran input | 128 × 128 |
+| Batch size | 32 |
+| Epoch | 5 |
+| Optimizer | AdamW (`1e-3`), hanya pada parameter trainable |
+| Loss | Cross Entropy |
+| Validation fraction | 0,15 (stratified, seed 42) |
+| Device | CUDA (ResNet), CPU (VGG) |
 
-| Metrik | Hasil |
-|---|---:|
-| Epoch terbaik | 4 |
-| Akurasi validasi | 81.58% |
-| Akurasi test | 80.98% |
-| Precision kelas 1 | 72.30% |
-| Recall kelas 1 | 75.58% |
-| F1 kelas 1 | 73.90% |
-| Confusion matrix | `[[1168, 223], [188, 582]]` |
+Normalisasi memakai statistik ImageNet karena backbone memakai bobot pretrained, bukan `(0.5, 0.5, 0.5)` seperti pada eksperimen from-scratch.
 
-### CNN + Rotate
+### Konfigurasi LoRA
 
-| Metrik | Hasil |
-|---|---:|
-| Epoch terbaik | 4 |
-| Akurasi validasi | 82.79% |
-| Akurasi test | 82.65% |
-| Precision kelas 1 | 78.92% |
-| Recall kelas 1 | 70.00% |
-| F1 kelas 1 | 74.19% |
-| Confusion matrix | `[[1247, 144], [231, 539]]` |
+| Parameter | Nilai |
+|---|---|
+| `LORA_R` (rank) | 8 |
+| `LORA_ALPHA` | 16 |
+| `LORA_DROPOUT` | 0,1 |
+| `HEAD_DROPOUT` | 0,4 |
+| `merge_weights` | `False` (bobot LoRA tidak di-merge agar `state_dict` konsisten) |
+| Library | `loralib` (dipasang otomatis bila belum ada) |
 
-### ResNet18 + Original
+### Arsitektur dan layer freezing
 
-| Metrik | Hasil |
-|---|---:|
-| Epoch terbaik | 4 |
-| Akurasi validasi | 82.64% |
-| Akurasi test | 80.52% |
-| Precision kelas 1 | 84.83% |
-| Recall kelas 1 | 55.19% |
-| F1 kelas 1 | 66.88% |
-| Confusion matrix | `[[1315, 76], [345, 425]]` |
+| Model | Backbone | Head klasifikasi | Parameter dilatih |
+|---|---|---|---|
+| ResNet18 | `resnet18(weights=DEFAULT)`, dibekukan | `LoRA Linear(512→256) → ReLU → Dropout(0.4) → Linear(256→2)` | 6.658 dari 11.314.498 (**0,06%**) |
+| VGG11-BN | `vgg11_bn(weights=DEFAULT)`, dibekukan | `LoRA Linear(512→256) → ReLU → Dropout(0.4) → Linear(256→2)` | 6.658 dari 9.363.970 (**0,07%**) |
 
-### ResNet18 + Color shift
+Alur freezing pada `create_model()`:
 
-| Metrik | Hasil |
-|---|---:|
-| Epoch terbaik | 3 |
-| Akurasi validasi | 83.70% |
-| Akurasi test | 82.32% |
-| Precision kelas 1 | 80.89% |
-| Recall kelas 1 | 65.97% |
-| F1 kelas 1 | 72.68% |
-| Confusion matrix | `[[1271, 120], [262, 508]]` |
+1. Semua parameter di-set `requires_grad = False`.
+2. Hanya `lora_A` dan `lora_B` pada modul `lora.Linear` dibuka kembali.
+3. Layer klasifikasi terakhir `Linear(256→2)` dilatih penuh.
 
-### ResNet18 + Contrast
+Pada VGG11-BN, `avgpool` diganti `AdaptiveAvgPool2d((1,1))` dan `classifier` diganti head di atas. Jumlah parameter trainable identik di kedua model karena hanya berasal dari head, bukan dari backbone.
 
-| Metrik | Hasil |
-|---|---:|
-| Epoch terbaik | 3 |
-| Akurasi validasi | 82.87% |
-| Akurasi test | 82.92% |
-| Precision kelas 1 | 81.67% |
-| Recall kelas 1 | 67.14% |
-| F1 kelas 1 | 73.70% |
-| Confusion matrix | `[[1275, 116], [253, 517]]` |
+## 2. Proses eksperimen
 
-### ResNet18 + Rotate
+1. **Split data** — stratified 85% train / 15% validasi dengan seed 42.
+2. **Persiapan kondisi data**:
+   - `Original`: hanya data train original.
+   - `Color shift` / `Contrast` / `Rotate`: `ConcatDataset([train_original, augmented[variant]])`, menambah 1.000 gambar ke data training.
+3. **Membangun model** — load bobot pretrained ImageNet (diunduh otomatis sekali), pasang head LoRA, lalu bekukan backbone sesuai aturan di atas.
+4. **Training** — 5 epoch; optimizer hanya menerima parameter `requires_grad=True`, sehingga gradien tidak pernah menyentuh backbone.
+5. **Seleksi checkpoint** — bobot dengan akurasi validasi terbaik per eksperimen.
+6. **Export** — checkpoint disimpan sebagai `<model>_lora_<data>.pt` berisi bobot lengkap (backbone + LoRA + head) dan `lora_config`.
+7. **Evaluasi** — checkpoint terbaik diuji pada test set original yang sama untuk semua run.
 
-| Metrik | Hasil |
-|---|---:|
-| Epoch terbaik | 2 |
-| Akurasi validasi | 82.72% |
-| Akurasi test | 81.21% |
-| Precision kelas 1 | 74.53% |
-| Recall kelas 1 | 71.82% |
-| F1 kelas 1 | 73.15% |
-| Confusion matrix | `[[1202, 189], [217, 553]]` |
+Augmentasi hanya masuk ke data training; validasi dan test selalu data original.
 
-### VGG11-BN + Original
+## 3. Hasil
 
-| Metrik | Hasil |
-|---|---:|
-| Epoch terbaik | 4 |
-| Akurasi validasi | 82.79% |
-| Akurasi test | 82.05% |
-| Precision kelas 1 | 84.98% |
-| Recall kelas 1 | 60.26% |
-| F1 kelas 1 | 70.52% |
-| Confusion matrix | `[[1309, 82], [306, 464]]` |
+Nilai dalam persen. Confusion matrix berformat `[[TN, FP], [FN, TP]]`.
 
-### VGG11-BN + Color shift
+### ResNet18 + LoRA
 
-| Metrik | Hasil |
-|---|---:|
-| Epoch terbaik | 4 |
-| Akurasi validasi | 82.57% |
-| Akurasi test | 81.95% |
-| Precision kelas 1 | 81.15% |
-| Recall kelas 1 | 64.29% |
-| F1 kelas 1 | 71.74% |
-| Confusion matrix | `[[1276, 115], [275, 495]]` |
+| Data | Epoch terbaik | Val acc | Test acc | Precision (1) | Recall (1) | F1 (1) | Confusion matrix |
+|---|---:|---:|---:|---:|---:|---:|---|
+| Original | 4 | 77,13 | 77,60 | 71,41 | 61,95 | 66,34 | `[[1200, 191], [293, 477]]` |
+| Color shift | 4 | 77,21 | **77,83** | 72,35 | 61,17 | 66,29 | `[[1211, 180], [299, 471]]` |
+| Contrast | 5 | 77,36 | 78,16 | 71,29 | 64,81 | **67,89** | `[[1190, 201], [271, 499]]` |
+| Rotate | 5 | **78,19** | 78,11 | **73,24** | 60,78 | 66,43 | `[[1220, 171], [302, 468]]` |
 
-### VGG11-BN + Contrast
+### VGG11-BN + LoRA
 
-| Metrik | Hasil |
-|---|---:|
-| Epoch terbaik | 3 |
-| Akurasi validasi | 81.96% |
-| Akurasi test | 81.49% |
-| Precision kelas 1 | 73.18% |
-| Recall kelas 1 | 75.84% |
-| F1 kelas 1 | 74.49% |
-| Confusion matrix | `[[1177, 214], [186, 584]]` |
+| Data | Epoch terbaik | Val acc | Test acc | Precision (1) | Recall (1) | F1 (1) | Confusion matrix |
+|---|---:|---:|---:|---:|---:|---:|---|
+| Original | 5 | 81,58 | 80,80 | 71,89 | 75,71 | 73,75 | `[[1163, 228], [187, 583]]` |
+| Color shift | 4 | 81,51 | 80,98 | 72,47 | 75,19 | **73,80** | `[[1171, 220], [191, 579]]` |
+| Contrast | 4 | 81,66 | **81,17** | **73,48** | 73,77 | 73,62 | `[[1186, 205], [202, 568]]` |
+| Rotate | 3 | **81,96** | 80,80 | 71,89 | 75,71 | 73,75 | `[[1163, 228], [187, 583]]` |
 
-### VGG11-BN + Rotate
+### Perbandingan antar-kondisi
 
-| Metrik | Hasil |
-|---|---:|
-| Epoch terbaik | 5 |
-| Akurasi validasi | 83.32% |
-| Akurasi test | 83.94% |
-| Precision kelas 1 | 84.17% |
-| Recall kelas 1 | 67.66% |
-| F1 kelas 1 | 75.02% |
-| Confusion matrix | `[[1293, 98], [249, 521]]` |
+Format sel: **akurasi test / F1 kelas 1** (%).
 
-## Ringkasan performa
+| Model | Original | Color shift | Contrast | Rotate |
+|---|---|---|---|---|
+| ResNet18 + LoRA | 77,60 / 66,34 | 77,83 / 66,29 | 78,16 / **67,89** | **78,11** / 66,43 |
+| VGG11-BN + LoRA | 80,80 / 73,75 | 80,98 / **73,80** | **81,17** / 73,62 | 80,80 / 73,75 |
 
-- Akurasi test tertinggi: **VGG11-BN + Rotate**, 83.94%.
-- F1 tertinggi: **CNN + Original**, 75.61%.
-- Pada CNN, Color shift menghasilkan akurasi test tertinggi 82.69%, tetapi menurunkan recall dan F1 dibanding Original.
-- Pada ResNet18, Contrast menghasilkan akurasi test tertinggi 82.92% dan meningkatkan akurasi sebesar 2.40 poin persentase dari eksperimen Original.
-- Pada VGG11-BN, Rotate menghasilkan akurasi test tertinggi 83.94%, 1.89 poin persentase di atas VGG Original.
-- Di antara semua variasi Original, VGG memiliki akurasi test tertinggi 82.05%, sedangkan CNN memiliki F1 tertinggi 75.61%.
-- Augmentasi paling konsisten untuk ResNet18: Color shift, Contrast, dan Rotate semuanya meningkatkan akurasi test dibanding Original.
+### LoRA vs full fine-tuning
 
-Dalam setiap confusion matrix, urutan matriks adalah `[[TN, FP], [FN, TP]]`. Jumlah test adalah 1.391 sampel kelas 0 dan 770 sampel kelas 1.
+Akurasi test (%) dari eksperimen sebelumnya (`CNN.ipynb`, `ResNet.ipynb`, `VGG.ipynb`) sebagai pembanding:
 
-## Kesimpulan
+| Model | Training | Original | Color shift | Contrast | Rotate |
+|---|---|---:|---:|---:|---:|
+| ResNet18 | full fine-tuning | 82,23 | 82,46 | 82,05 | 82,60 |
+| ResNet18 | LoRA (0,06% param) | 77,60 | 77,83 | 78,16 | 78,11 |
+| VGG11-BN | full fine-tuning | 82,74 | 83,34 | 83,06 | 83,16 |
+| VGG11-BN | LoRA (0,07% param) | 80,80 | 80,98 | 81,17 | 80,80 |
 
-- VGG11-BN + Rotate adalah konfigurasi dengan akurasi test tertinggi.
-- CNN + Original memberikan keseimbangan recall dan precision terbaik berdasarkan F1 tertinggi.
-- Contrast paling membantu recall pada CNN dan VGG; pada dua arsitektur tersebut recall Contrast lebih tinggi dari sebagian besar variasi lain.
-- ResNet18 original cenderung lebih konservatif terhadap kelas 1: precision tinggi tetapi recall rendah.
+## 4. Analisis
 
-## Menjalankan eksperimen
+- **LoRA tidak mengalahkan full fine-tuning** pada akurasi: ResNet18 turun ~4,5 poin persentase, VGG11-BN turun ~2 poin. Penyebab utamanya hanya 0,06–0,07% parameter yang dilatih, sehingga kapasitas adaptasi terbatas.
+- **Trade-off precision/recall berbeda antar model.** ResNet18 + LoRA justru *menurunkan* recall kelas 1 dibanding full fine-tuning (66,36→61,95 pada Original). VGG11-BN + LoRA sebaliknya: recall naik tajam (64,55→75,71) dengan precision sedikit turun (83,25→71,89), sehingga F1-nya sedikit lebih tinggi (72,71→73,75). LoRA pada VGG memberi classifier yang lebih seimbang.
+- **VGG11-BN + LoRA jauh lebih stabil** daripada ResNet18 + LoRA: recall 73–76% di semua kondisi, sedangkan ResNet18 + LoRA tertahan di 60–65%.
+- **Augmentasi hampir tidak berpengaruh.** Rentang akurasi test ResNet18 + LoRA hanya 77,60–78,16% dan VGG11-BN + LoRA 80,80–81,17%. Dengan adaptasi sekecil ini, variasi data tidak banyak mengubah hasil.
+- **Contrast** konsisten menjadi kondisi terbaik untuk akurasi pada kedua model (78,16% ResNet, 81,17% VGG).
+- **Anomali:** metrik test VGG11-BN + LoRA pada `Original` dan `Rotate` identik persis (akurasi, precision, recall, F1, dan confusion matrix), meski akurasi validasi dan epoch terbaiknya berbeda. Kemungkinan kedua checkpoint menghasilkan prediksi yang sama pada test set; perlu verifikasi ulang bila akan dipakai.
+- VGG11-BN + LoRA dilatih di CPU, sedangkan ResNet18 + LoRA di CUDA.
 
-1. Siapkan folder `dataset-genimage/train`, `dataset-genimage/test`, dan `augmented/{colorshift,contrast,rotate}/images`.
-2. Jalankan `deepL.ipynb` dari atas ke bawah.
-3. Ubah `EPOCHS`, `BATCH_SIZE`, atau `LEARNING_RATE` pada cell setup jika diperlukan.
+## 5. Kesimpulan
+
+1. LoRA dengan `r=8`, `alpha=16` dan layer freezing melatih <0,1% parameter, tapi akurasi test masih 2–4,5 poin di bawah full fine-tuning.
+2. **VGG11-BN + LoRA** lebih baik daripada ResNet18 + LoRA: akurasi test lebih tinggi (80,80–81,17% vs 77,60–78,16%) dan F1 lebih tinggi (73,6–73,8% vs 66,3–67,9%).
+3. LoRA paling berguna untuk menaikkan recall kelas 1 pada VGG11-BN tanpa melatih ulang backbone.
+4. Augmentasi tidak memberi perbaikan berarti pada rezim parameter-efficient ini.
