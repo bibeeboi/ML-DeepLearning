@@ -1,194 +1,138 @@
 # Eksperimen Klasifikasi Image: CNN, ResNet18, dan VGG11-BN
 
-Notebook [deepL.ipynb](deepL.ipynb) membandingkan tiga arsitektur pada dataset dua kelas dan tiga jenis augmentasi. Semua model dilatih tanpa bobot pretrained. Augmentasi hanya digabungkan ke data training; validasi dan test tetap menggunakan data original.
+Perbandingan tiga arsitektur klasifikasi image pada dataset dua kelas dengan empat kondisi data: **original**, **color shift**, **contrast**, dan **rotate** — total 12 eksperimen (3 model × 4 kondisi). Semua model dilatih **from scratch** (`weights=None`), tanpa bobot pretrained.
 
-## Konfigurasi eksperimen
+| Model | Notebook |
+|---|---|
+| CNN kustom | [CNN.ipynb](CNN.ipynb) |
+| ResNet18 | [ResNet.ipynb](ResNet.ipynb) |
+| VGG11-BN | [VGG.ipynb](VGG.ipynb) |
 
-- Dataset: `dataset-genimage/train` dan `dataset-genimage/test`
-- Kelas: `0` dan `1`
-- Pembagian: 7.514 training, 1.325 validasi, 2.161 test
-- Pembagian validasi: 15% dengan seed 42
-- Ukuran gambar: 128 x 128
-- Batch size: 32
-- Epoch: 5
-- Optimizer: AdamW
-- Learning rate: `1e-3`
-- Loss: Cross Entropy
-- Device: CPU pada hasil yang tercatat
-- Variasi data: Original, Color shift, Contrast, Rotate
-- Data augmentasi per variasi: 1.000 gambar
-- Model: CNN kustom, ResNet18, dan VGG11-BN
-- Checkpoint dipilih berdasarkan akurasi validasi terbaik
+## 1. Konfigurasi
 
-Data augmentasi tidak digunakan pada validasi atau test.
+### Dataset
 
-## Hasil eksperimen
+| Split | Kelas 0 | Kelas 1 | Total |
+|---|---:|---:|---:|
+| Train (penuh) | 5.609 | 3.230 | 8.839 |
+| Train (setelah split validasi) | — | — | 7.514 |
+| Validasi (15%, stratified) | — | — | 1.325 |
+| Test | 1.391 | 770 | 2.161 |
 
-### CNN + Original
+- Sumber: `dataset-genimage/train/{0,1}` dan `dataset-genimage/test/{0,1}`.
+- Augmentasi: 1.000 gambar per metode pada `augmented/{colorshift,contrast,rotate}/images`, terdaftar di `augmented/metadata.csv`.
+- Dataset tidak seimbang (±64% kelas 0), sehingga precision/recall/F1 dilaporkan khusus **kelas 1**.
 
-| Metrik | Hasil |
-|---|---:|
-| Epoch terbaik | 5 |
-| Akurasi validasi | 82.57% |
-| Akurasi test | 82.00% |
-| Precision kelas 1 | 73.09% |
-| Recall kelas 1 | 78.31% |
-| F1 kelas 1 | 75.61% |
-| Confusion matrix | `[[1169, 222], [167, 603]]` |
+### Hyperparameter
 
-### CNN + Color shift
+| Parameter | Nilai |
+|---|---|
+| Preprocessing | `Resize(144)` → `CenterCrop(128)` → `ToTensor()` |
+| Normalisasi | mean dan std `(0.5, 0.5, 0.5)` |
+| Ukuran input | 128 × 128 |
+| Batch size | 32 |
+| Epoch | 5 |
+| Optimizer | AdamW |
+| Learning rate | `1e-3` |
+| Loss | Cross Entropy |
+| Validation fraction | 0,15 (stratified, seed 42) |
+| Pemilihan model | checkpoint dengan akurasi validasi terbaik |
+| Device | CUDA, fallback ke CPU |
 
-| Metrik | Hasil |
-|---|---:|
-| Epoch terbaik | 4 |
-| Akurasi validasi | 82.26% |
-| Akurasi test | 82.69% |
-| Precision kelas 1 | 82.78% |
-| Recall kelas 1 | 64.94% |
-| F1 kelas 1 | 72.78% |
-| Confusion matrix | `[[1287, 104], [270, 500]]` |
+### Arsitektur
 
-### CNN + Contrast
+| Model | Detail |
+|---|---|
+| CNN kustom | 3 blok `Conv 3×3 → BatchNorm → ReLU → MaxPool` (3→32→64→128), `AdaptiveAvgPool(1×1)`, `Linear(128→2)` |
+| ResNet18 | `torchvision.models.resnet18(weights=None)`, `fc` diganti `Linear(512→2)` |
+| VGG11-BN | `torchvision.models.vgg11_bn(weights=None)`, `avgpool` diganti `AdaptiveAvgPool2d((1,1))`, classifier `Linear(512→256) → ReLU → Dropout(0.4) → Linear(256→2)` |
 
-| Metrik | Hasil |
-|---|---:|
-| Epoch terbaik | 4 |
-| Akurasi validasi | 81.58% |
-| Akurasi test | 80.98% |
-| Precision kelas 1 | 72.30% |
-| Recall kelas 1 | 75.58% |
-| F1 kelas 1 | 73.90% |
-| Confusion matrix | `[[1168, 223], [188, 582]]` |
+## 2. Proses eksperimen
 
-### CNN + Rotate
+1. **Split data** — data train dibagi stratified 85% train / 15% validasi dengan seed 42, sehingga proporsi kelas 0 dan 1 terjaga di kedua bagian.
+2. **Persiapan kondisi data** — untuk setiap kondisi:
+   - `Original`: hanya data train original.
+   - `Color shift` / `Contrast` / `Rotate`: `ConcatDataset([train_original, augmented[variant]])`, jadi 1.000 gambar augmentasi ditambahkan ke data training.
+3. **Training** — 5 epoch, AdamW `1e-3`, batch 32, Cross Entropy. Seed di-reset per eksperimen agar setiap run dimulai dari kondisi identik.
+4. **Seleksi checkpoint** — setiap epoch dihitung akurasi validasi; bobot dengan akurasi validasi terbaik disimpan.
+5. **Evaluasi** — checkpoint terbaik diuji pada **test set original yang sama** untuk semua 12 run, sehingga perbandingan antar-kondisi adil.
+6. **Metrik** — accuracy, precision/recall/F1 kelas 1, dan confusion matrix.
 
-| Metrik | Hasil |
-|---|---:|
-| Epoch terbaik | 4 |
-| Akurasi validasi | 82.79% |
-| Akurasi test | 82.65% |
-| Precision kelas 1 | 78.92% |
-| Recall kelas 1 | 70.00% |
-| F1 kelas 1 | 74.19% |
-| Confusion matrix | `[[1247, 144], [231, 539]]` |
+Catatan penting: augmentasi **hanya** masuk ke data training. Validasi dan test selalu memakai data original, sehingga augmentasi tidak bisa "membocorkan" data uji.
 
-### ResNet18 + Original
+## 3. Hasil
 
-| Metrik | Hasil |
-|---|---:|
-| Epoch terbaik | 4 |
-| Akurasi validasi | 82.64% |
-| Akurasi test | 80.52% |
-| Precision kelas 1 | 84.83% |
-| Recall kelas 1 | 55.19% |
-| F1 kelas 1 | 66.88% |
-| Confusion matrix | `[[1315, 76], [345, 425]]` |
+Nilai dalam persen. Confusion matrix berformat `[[TN, FP], [FN, TP]]`.
 
-### ResNet18 + Color shift
+### CNN
 
-| Metrik | Hasil |
-|---|---:|
-| Epoch terbaik | 3 |
-| Akurasi validasi | 83.70% |
-| Akurasi test | 82.32% |
-| Precision kelas 1 | 80.89% |
-| Recall kelas 1 | 65.97% |
-| F1 kelas 1 | 72.68% |
-| Confusion matrix | `[[1271, 120], [262, 508]]` |
+| Data | Epoch terbaik | Val acc | Test acc | Precision (1) | Recall (1) | F1 (1) | Confusion matrix |
+|---|---:|---:|---:|---:|---:|---:|---|
+| Original | 5 | 83,09 | 82,18 | 73,56 | 78,05 | **75,74** | `[[1175, 216], [169, 601]]` |
+| Color shift | 4 | 81,96 | 82,00 | 83,72 | 61,43 | 70,86 | `[[1299, 92], [297, 473]]` |
+| Contrast | 4 | 81,89 | 82,00 | 77,10 | 70,39 | 73,59 | `[[1230, 161], [228, 542]]` |
+| Rotate | 4 | 82,72 | **82,65** | 77,24 | 72,73 | 74,92 | `[[1226, 165], [210, 560]]` |
 
-### ResNet18 + Contrast
+### ResNet18
 
-| Metrik | Hasil |
-|---|---:|
-| Epoch terbaik | 3 |
-| Akurasi validasi | 82.87% |
-| Akurasi test | 82.92% |
-| Precision kelas 1 | 81.67% |
-| Recall kelas 1 | 67.14% |
-| F1 kelas 1 | 73.70% |
-| Confusion matrix | `[[1275, 116], [253, 517]]` |
+| Data | Epoch terbaik | Val acc | Test acc | Precision (1) | Recall (1) | F1 (1) | Confusion matrix |
+|---|---:|---:|---:|---:|---:|---:|---|
+| Original | 2 | 82,19 | 82,23 | 80,35 | 66,36 | 72,69 | `[[1266, 125], [259, 511]]` |
+| Color shift | 3 | **84,15** | 82,46 | 81,18 | 66,10 | 72,87 | `[[1273, 118], [261, 509]]` |
+| Contrast | 5 | 82,64 | 82,05 | 80,61 | 65,32 | 72,17 | `[[1270, 121], [267, 503]]` |
+| Rotate | 4 | 81,74 | **82,60** | 75,45 | **75,84** | **75,65** | `[[1201, 190], [186, 584]]` |
 
-### ResNet18 + Rotate
+### VGG11-BN
 
-| Metrik | Hasil |
-|---|---:|
-| Epoch terbaik | 2 |
-| Akurasi validasi | 82.72% |
-| Akurasi test | 81.21% |
-| Precision kelas 1 | 74.53% |
-| Recall kelas 1 | 71.82% |
-| F1 kelas 1 | 73.15% |
-| Confusion matrix | `[[1202, 189], [217, 553]]` |
+| Data | Epoch terbaik | Val acc | Test acc | Precision (1) | Recall (1) | F1 (1) | Confusion matrix |
+|---|---:|---:|---:|---:|---:|---:|---|
+| Original | 4 | 83,40 | 82,74 | 83,25 | 64,55 | 72,71 | `[[1291, 100], [273, 497]]` |
+| Color shift | 5 | 83,92 | **83,34** | 82,33 | 67,79 | 74,36 | `[[1279, 112], [248, 522]]` |
+| Contrast | 5 | 83,25 | 83,06 | **84,71** | 64,03 | 72,93 | `[[1302, 89], [277, 493]]` |
+| Rotate | 4 | **84,00** | 83,16 | 77,07 | 75,06 | **76,05** | `[[1219, 172], [192, 578]]` |
 
-### VGG11-BN + Original
+### Perbandingan antar-model
 
-| Metrik | Hasil |
-|---|---:|
-| Epoch terbaik | 4 |
-| Akurasi validasi | 82.79% |
-| Akurasi test | 82.05% |
-| Precision kelas 1 | 84.98% |
-| Recall kelas 1 | 60.26% |
-| F1 kelas 1 | 70.52% |
-| Confusion matrix | `[[1309, 82], [306, 464]]` |
+Format sel: **akurasi test / F1 kelas 1** (%).
 
-### VGG11-BN + Color shift
+| Model | Original | Color shift | Contrast | Rotate |
+|---|---|---|---|---|
+| CNN | 82,18 / 75,74 | 82,00 / 70,86 | 82,00 / 73,59 | 82,65 / 74,92 |
+| ResNet18 | 82,23 / 72,69 | 82,46 / 72,87 | 82,05 / 72,17 | 82,60 / 75,65 |
+| VGG11-BN | 82,74 / 72,71 | **83,34** / 74,36 | 83,06 / 72,93 | 83,16 / **76,05** |
 
-| Metrik | Hasil |
-|---|---:|
-| Epoch terbaik | 4 |
-| Akurasi validasi | 82.57% |
-| Akurasi test | 81.95% |
-| Precision kelas 1 | 81.15% |
-| Recall kelas 1 | 64.29% |
-| F1 kelas 1 | 71.74% |
-| Confusion matrix | `[[1276, 115], [275, 495]]` |
+## 4. Analisis
 
-### VGG11-BN + Contrast
+- **Akurasi test tertinggi**: VGG11-BN + Color shift, **83,34%**.
+- **F1 kelas 1 tertinggi**: VGG11-BN + Rotate, **76,05%**.
+- Rentang akurasi seluruh run sempit (82,00–83,34%), jadi perbedaan antararsitektur kecil; hasil lebih sensitif terhadap pemilihan checkpoint dan augmentasi.
+- Semua model bias ke kelas 0 (mayoritas). Pada kondisi original, recall kelas 1 hanya 64–78% meski precision cukup tinggi — model cenderung melewatkan sampel kelas 1.
+- **Rotate** paling membantu ResNet18 dan VGG11-BN: recall kelas 1 naik 66,36→75,84 (ResNet) dan 64,55→75,06 (VGG), dan F1 keduanya tertinggi pada kondisi ini. Pada CNN, rotate menaikkan akurasi (82,18→82,65) tetapi recall turun (78,05→72,73).
+- **Color shift** menaikkan akurasi ResNet18 (82,23→82,46) dan VGG11-BN (82,74→83,34), serta precision pada CNN (73,56→83,72) dan ResNet (80,35→81,18). Namun recall kelas 1 tidak ikut naik — model jadi lebih konservatif menebak kelas 1.
+- **CNN + Original** punya recall kelas 1 tertinggi (78,05%) tetapi precision terendah (73,56%). Kombinasi precision/recall paling seimbang ada pada **ResNet18 + Rotate** (75,45 / 75,84) dan **VGG11-BN + Rotate** (77,07 / 75,06).
+- Akurasi validasi ResNet18 berfluktuasi tajam antar-epoch (contoh Contrast: 72,38 → 70,94 → 82,57 → 79,17 → 82,64), tanda training belum stabil dalam 5 epoch.
 
-| Metrik | Hasil |
-|---|---:|
-| Epoch terbaik | 3 |
-| Akurasi validasi | 81.96% |
-| Akurasi test | 81.49% |
-| Precision kelas 1 | 73.18% |
-| Recall kelas 1 | 75.84% |
-| F1 kelas 1 | 74.49% |
-| Confusion matrix | `[[1177, 214], [186, 584]]` |
+## 5. Kesimpulan
 
-### VGG11-BN + Rotate
+1. **VGG11-BN** paling baik secara keseluruhan: akurasi test dan F1 tertinggi.
+2. **Rotate** paling efektif menyeimbangkan precision dan recall kelas 1 pada ResNet18 dan VGG11-BN.
+3. **Color shift** baik untuk akurasi dan precision, tetapi kurang membantu recall kelas 1.
+4. Dengan 5 epoch, semua model masih di kisaran 82–83%. Peningkatan lanjutan kemungkinan butuh epoch lebih banyak, LR schedule, atau penanganan class imbalance.
 
-| Metrik | Hasil |
-|---|---:|
-| Epoch terbaik | 5 |
-| Akurasi validasi | 83.32% |
-| Akurasi test | 83.94% |
-| Precision kelas 1 | 84.17% |
-| Recall kelas 1 | 67.66% |
-| F1 kelas 1 | 75.02% |
-| Confusion matrix | `[[1293, 98], [249, 521]]` |
+## 6. Menjalankan eksperimen
 
-## Ringkasan performa
+Struktur folder yang dibutuhkan:
 
-- Akurasi test tertinggi: **VGG11-BN + Rotate**, 83.94%.
-- F1 tertinggi: **CNN + Original**, 75.61%.
-- Pada CNN, Color shift menghasilkan akurasi test tertinggi 82.69%, tetapi menurunkan recall dan F1 dibanding Original.
-- Pada ResNet18, Contrast menghasilkan akurasi test tertinggi 82.92% dan meningkatkan akurasi sebesar 2.40 poin persentase dari eksperimen Original.
-- Pada VGG11-BN, Rotate menghasilkan akurasi test tertinggi 83.94%, 1.89 poin persentase di atas VGG Original.
-- Di antara semua variasi Original, VGG memiliki akurasi test tertinggi 82.05%, sedangkan CNN memiliki F1 tertinggi 75.61%.
-- Augmentasi paling konsisten untuk ResNet18: Color shift, Contrast, dan Rotate semuanya meningkatkan akurasi test dibanding Original.
+```
+dataset-genimage/train/{0,1}
+dataset-genimage/test/{0,1}
+augmented/{colorshift,contrast,rotate}/images/{0,1}
+```
 
-Dalam setiap confusion matrix, urutan matriks adalah `[[TN, FP], [FN, TP]]`. Jumlah test adalah 1.391 sampel kelas 0 dan 770 sampel kelas 1.
+1. Sesuaikan path di cell **setup** tiap notebook:
+   - `CNN.ipynb` dan `VGG.ipynb`: `ROOT` di-hardcode, dan augmentasi dibaca dari `ROOT/augmented` — letakkan `augmented/` di dalam folder dataset.
+   - `ResNet.ipynb`: `ROOT = Path.cwd()` bila repo punya `dataset-genimage`; augmentasi dibaca dari `ROOT/augmented` di root repo.
+2. Jalankan notebook dari atas ke bawah. Setiap cell eksperimen diikuti cell export yang menyimpan checkpoint ke `cnn_models/`, `resnet_models/`, atau `vgg_models/`.
+3. Untuk menyesuaikan durasi dan memori, ubah `EPOCHS`, `BATCH_SIZE`, atau `LEARNING_RATE` di cell setup.
 
-## Kesimpulan
-
-- VGG11-BN + Rotate adalah konfigurasi dengan akurasi test tertinggi.
-- CNN + Original memberikan keseimbangan recall dan precision terbaik berdasarkan F1 tertinggi.
-- Contrast paling membantu recall pada CNN dan VGG; pada dua arsitektur tersebut recall Contrast lebih tinggi dari sebagian besar variasi lain.
-- ResNet18 original cenderung lebih konservatif terhadap kelas 1: precision tinggi tetapi recall rendah.
-
-## Menjalankan eksperimen
-
-1. Siapkan folder `dataset-genimage/train`, `dataset-genimage/test`, dan `augmented/{colorshift,contrast,rotate}/images`.
-2. Jalankan `deepL.ipynb` dari atas ke bawah.
-3. Ubah `EPOCHS`, `BATCH_SIZE`, atau `LEARNING_RATE` pada cell setup jika diperlukan.
+Metrik pada README ini diambil dari output training langsung (cell summary) pada run terbaru. Cell `recovered_results` hanya fallback untuk menampilkan classification report tanpa melatih ulang, dan angkanya bisa berbeda dari run terbaru.
